@@ -11,6 +11,9 @@ jobs:
       - name: Descompactar projeto
         run: unzip PipaAutoResposta_ProjetoInicial.zip
 
+      - name: Ajustar versão do Java
+        run: echo -e "\nkotlin { jvmToolchain(17) }" >> app/build.gradle.kts
+
       - name: Configurar Java 17
         uses: actions/setup-java@v4
         with:
