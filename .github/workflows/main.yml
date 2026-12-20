@@ -45,9 +45,10 @@ jobs:
 
       - name: Atualizar Manifest
         run: |
-          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          NS="http://schemas.""android.com"
+          cat << EOF > app/src/main/AndroidManifest.xml
           <?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="http://android.com">
+          <manifest xmlns:android="$NS">
               <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
               <application
                   android:allowBackup="true"
@@ -78,10 +79,11 @@ jobs:
 
       - name: Atualizar Configuracao de Acessibilidade
         run: |
+          NS="http://schemas.""android.com"
           mkdir -p app/src/main/res/xml
-          cat << 'EOF' > app/src/main/res/xml/accessibility_service.xml
+          cat << EOF > app/src/main/res/xml/accessibility_service.xml
           <?xml version="1.0" encoding="utf-8"?>
-          <accessibility-service xmlns:android="http://android.com"
+          <accessibility-service xmlns:android="$NS"
               android:accessibilityEventTypes="typeAllMask"
               android:accessibilityFeedbackType="feedbackGeneric"
               android:canPerformGestures="true"
