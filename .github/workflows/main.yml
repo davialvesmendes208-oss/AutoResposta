@@ -25,8 +25,8 @@ jobs:
                   applicationId = "com.pipa.autoresposta"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 2
-                  versionName = "2.0"
+                  versionCode = 3
+                  versionName = "3.0"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -38,7 +38,6 @@ jobs:
           }
           dependencies {
               implementation("androidx.core:core-ktx:1.12.0")
-              implementation("androidx.appcompat:appcompat:1.6.1")
               implementation("com.google.mlkit:text-recognition:16.0.0")
           }
           EOF
@@ -54,6 +53,7 @@ jobs:
           cat << 'EOF' > app/src/main/java/com/pipa/autoresposta/MainActivity.kt
           package com.pipa.autoresposta
 
+          import android.app.Activity
           import android.content.Intent
           import android.net.Uri
           import android.os.Bundle
@@ -61,9 +61,9 @@ jobs:
           import android.widget.Button
           import android.widget.LinearLayout
           import android.widget.TextView
-          import androidx.appcompat.app.AppCompatActivity
+          import android.widget.Toast
 
-          class MainActivity : AppCompatActivity() {
+          class MainActivity : Activity() {
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
                   val layout = LinearLayout(this).apply {
@@ -72,21 +72,23 @@ jobs:
                       setBackgroundColor(0xFF0A192F.toInt())
                   }
                   val title = TextView(this).apply {
-                      text = "PIPA AUTO RESPOSTA PRO 2.0"
+                      text = "PIPA AUTO RESPOSTA 3.0"
                       textSize = 22f
                       setTextColor(0xFF64FFDA.toInt())
                   }
                   val desc = TextView(this).apply {
-                      text = "\n1. Ative a sobreposicao de tela\n2. Ative a acessibilidade\n3. Abra o jogo e toque no botao flutuante"
-                      textSize = 16f
+                      text = "\nPasso 1: Permita sobrepor outros apps\nPasso 2: Ative na Acessibilidade\nPasso 3: Abra o Pipa Comunidade e ligue o botao AUTO\n"
+                      textSize = 15f
                       setTextColor(0xFFFFFFFF.toInt())
                   }
                   val btnOverlay = Button(this).apply {
                       text = "1. PERMITIR BOTAO FLUTUANTE"
                       setOnClickListener {
-                          if (!Settings.canDrawOverlays(this@MainActivity)) {
+                          try {
                               val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
                               startActivity(intent)
+                          } catch (e: Exception) {
+                              Toast.makeText(this@MainActivity, "Abra Configuracoes > Apps > Pipa Auto Resposta > Aparecer sobre outros", Toast.LENGTH_LONG).show()
                           }
                       }
                   }
@@ -105,7 +107,7 @@ jobs:
           }
           EOF
 
-      - name: Atualizar TapService com Leitura Automatica
+      - name: Atualizar TapService com Protecao
         run: |
           cat << 'EOF' > app/src/main/java/com/pipa/autoresposta/TapService.kt
           package com.pipa.autoresposta
@@ -139,60 +141,69 @@ jobs:
 
               override fun onServiceConnected() {
                   super.onServiceConnected()
-                  setupFloatingButton()
+                  handler.post { setupFloatingButton() }
               }
 
               private fun setupFloatingButton() {
-                  val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-                  floatingBtn = Button(this).apply {
-                      text = "AUTO: OFF"
-                      textSize = 12f
-                      setBackgroundColor(0xCCFF4444.toInt())
-                      setTextColor(0xFFFFFFFF.toInt())
-                      setOnClickListener {
-                          isRunning = !isRunning
-                          if (isRunning) {
-                              text = "AUTO: ON"
-                              setBackgroundColor(0xCC00C853.toInt())
-                              startLoop()
-                          } else {
-                              text = "AUTO: OFF"
-                              setBackgroundColor(0xCCFF4444.toInt())
+                  try {
+                      if (floatingBtn != null) return
+                      val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+                      floatingBtn = Button(this).apply {
+                          text = "AUTO: OFF"
+                          textSize = 12f
+                          setBackgroundColor(0xCCFF4444.toInt())
+                          setTextColor(0xFFFFFFFF.toInt())
+                          setOnClickListener {
+                              isRunning = !isRunning
+                              if (isRunning) {
+                                  text = "AUTO: ON"
+                                  setBackgroundColor(0xCC00C853.toInt())
+                                  startLoop()
+                              } else {
+                                  text = "AUTO: OFF"
+                                  setBackgroundColor(0xCCFF4444.toInt())
+                              }
                           }
                       }
+                      val params = WindowManager.LayoutParams(
+                          WindowManager.LayoutParams.WRAP_CONTENT,
+                          WindowManager.LayoutParams.WRAP_CONTENT,
+                          WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                          PixelFormat.TRANSLUCENT
+                      ).apply {
+                          gravity = Gravity.TOP or Gravity.START
+                          x = 40
+                          y = 180
+                      }
+                      wm.addView(floatingBtn, params)
+                  } catch (e: Exception) {
+                      e.printStackTrace()
                   }
-                  val params = WindowManager.LayoutParams(
-                      WindowManager.LayoutParams.WRAP_CONTENT,
-                      WindowManager.LayoutParams.WRAP_CONTENT,
-                      WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-                      PixelFormat.TRANSLUCENT
-                  ).apply {
-                      gravity = Gravity.TOP or Gravity.START
-                      x = 40
-                      y = 180
-                  }
-                  wm.addView(floatingBtn, params)
               }
 
               private fun startLoop() {
                   if (!isRunning) return
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                      takeScreenshot(Display.DEFAULT_DISPLAY, executor, object : TakeScreenshotCallback {
-                          override fun onSuccess(screenshot: ScreenshotResult) {
-                              val hardwareBitmap = Bitmap.wrapHardwareBuffer(screenshot.hardwareBuffer, screenshot.colorSpace)
-                              val bitmap = hardwareBitmap?.copy(Bitmap.Config.ARGB_8888, false)
-                              screenshot.hardwareBuffer.close()
-                              if (bitmap != null) {
-                                  processImage(bitmap)
-                              } else {
-                                  scheduleNext(400)
+                  try {
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                          takeScreenshot(Display.DEFAULT_DISPLAY, executor, object : TakeScreenshotCallback {
+                              override fun onSuccess(screenshot: ScreenshotResult) {
+                                  val hardwareBitmap = Bitmap.wrapHardwareBuffer(screenshot.hardwareBuffer, screenshot.colorSpace)
+                                  val bitmap = hardwareBitmap?.copy(Bitmap.Config.ARGB_8888, false)
+                                  screenshot.hardwareBuffer.close()
+                                  if (bitmap != null) {
+                                      processImage(bitmap)
+                                  } else {
+                                      scheduleNext(400)
+                                  }
                               }
-                          }
-                          override fun onFailure(errorCode: Int) {
-                              scheduleNext(500)
-                          }
-                      })
+                              override fun onFailure(errorCode: Int) {
+                                  scheduleNext(500)
+                              }
+                          })
+                      }
+                  } catch (e: Exception) {
+                      scheduleNext(500)
                   }
               }
 
@@ -203,58 +214,62 @@ jobs:
               }
 
               private fun processImage(bitmap: Bitmap) {
-                  val w = bitmap.width
-                  val h = bitmap.height
-                  val cropRect = Rect((w * 0.25).toInt(), (h * 0.45).toInt(), (w * 0.75).toInt(), (h * 0.85).toInt())
-                  val cropped = Bitmap.createBitmap(bitmap, cropRect.left, cropRect.top, cropRect.width(), cropRect.height())
-                  val image = InputImage.fromBitmap(cropped, 0)
+                  try {
+                      val w = bitmap.width
+                      val h = bitmap.height
+                      val cropRect = Rect((w * 0.20).toInt(), (h * 0.40).toInt(), (w * 0.80).toInt(), (h * 0.90).toInt())
+                      val cropped = Bitmap.createBitmap(bitmap, cropRect.left, cropRect.top, cropRect.width(), cropRect.height())
+                      val image = InputImage.fromBitmap(cropped, 0)
 
-                  recognizer.process(image)
-                      .addOnSuccessListener { visionText ->
-                          val fullText = visionText.text
-                          val eqRegex = Regex("""(\d+)\s*([+\-xX*÷/])\s*(\d+)""")
-                          val match = eqRegex.find(fullText)
+                      recognizer.process(image)
+                          .addOnSuccessListener { visionText ->
+                              val fullText = visionText.text
+                              val eqRegex = Regex("""(\d+)\s*([+\-xX*÷/])\s*(\d+)""")
+                              val match = eqRegex.find(fullText)
 
-                          if (match != null) {
-                              val a = match.groupValues[1].toInt()
-                              val op = match.groupValues[2]
-                              val b = match.groupValues[3].toInt()
-                              val eqKey = "$a$op$b"
+                              if (match != null) {
+                                  val a = match.groupValues[1].toInt()
+                                  val op = match.groupValues[2]
+                                  val b = match.groupValues[3].toInt()
+                                  val eqKey = "$a$op$b"
 
-                              val answer = when (op) {
-                                  "+" -> a + b
-                                  "-" -> a - b
-                                  "x", "X", "*" -> a * b
-                                  "/", "÷" -> if (b != 0) a / b else -9999
-                                  else -> -9999
-                              }
+                                  val answer = when (op) {
+                                      "+" -> a + b
+                                      "-" -> a - b
+                                      "x", "X", "*" -> a * b
+                                      "/", "÷" -> if (b != 0) a / b else -9999
+                                      else -> -9999
+                                  }
 
-                              if (answer != -9999 && eqKey != lastAnswered) {
-                                  val ansStr = answer.toString()
-                                  for (block in visionText.textBlocks) {
-                                      for (line in block.lines) {
-                                          for (element in line.elements) {
-                                              if (element.text.trim() == ansStr && element.boundingBox != null) {
-                                                  val box = element.boundingBox!!
-                                                  if (box.centerY() > cropped.height * 0.35) {
-                                                      val tapX = (cropRect.left + box.centerX()).toFloat()
-                                                      val tapY = (cropRect.top + box.centerY()).toFloat()
-                                                      lastAnswered = eqKey
-                                                      performTap(tapX, tapY)
-                                                      scheduleNext(1200)
-                                                      return@addOnSuccessListener
+                                  if (answer != -9999 && eqKey != lastAnswered) {
+                                      val ansStr = answer.toString()
+                                      for (block in visionText.textBlocks) {
+                                          for (line in block.lines) {
+                                              for (element in line.elements) {
+                                                  if (element.text.trim() == ansStr && element.boundingBox != null) {
+                                                      val box = element.boundingBox!!
+                                                      if (box.centerY() > cropped.height * 0.30) {
+                                                          val tapX = (cropRect.left + box.centerX()).toFloat()
+                                                          val tapY = (cropRect.top + box.centerY()).toFloat()
+                                                          lastAnswered = eqKey
+                                                          performTap(tapX, tapY)
+                                                          scheduleNext(1000)
+                                                          return@addOnSuccessListener
+                                                      }
                                                   }
                                               }
                                           }
                                       }
                                   }
                               }
+                              scheduleNext(300)
                           }
-                          scheduleNext(350)
-                      }
-                      .addOnFailureListener {
-                          scheduleNext(400)
-                      }
+                          .addOnFailureListener {
+                              scheduleNext(400)
+                          }
+                  } catch (e: Exception) {
+                      scheduleNext(400)
+                  }
               }
 
               private fun performTap(x: Float, y: Float) {
@@ -270,7 +285,9 @@ jobs:
               override fun onDestroy() {
                   super.onDestroy()
                   isRunning = false
-                  floatingBtn?.let { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(it) }
+                  try {
+                      floatingBtn?.let { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(it) }
+                  } catch (_: Exception) {}
               }
           }
           EOF
