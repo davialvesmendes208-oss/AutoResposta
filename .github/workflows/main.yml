@@ -328,8 +328,11 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Aceitar Licencas Android SDK
+        run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+
       - name: Compilar APK
-        run: gradle assembleDebug
+        run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Salvar APK
         uses: actions/upload-artifact@v4
