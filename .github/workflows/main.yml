@@ -1,3 +1,4 @@
+
 name: Gerar APK
 
 on: [push]
@@ -13,7 +14,7 @@ jobs:
 
       - name: Atualizar Gradle e Dependencias
         run: |
-          cat << 'EOF' > app/build.gradle.kts
+          cat &lt;&lt; 'EOF' > app/build.gradle.kts
           plugins {
               id("com.android.application")
               id("org.jetbrains.kotlin.android")
@@ -44,13 +45,32 @@ jobs:
 
       - name: Atualizar XMLs Existentes
         run: |
-          sed -i 's/<application/<uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"\/>\n    <application/' app/src/main/AndroidManifest.xml
+          sed -i 's/&lt;application/&lt;uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"\/>\n    &lt;application/' app/src/main/AndroidManifest.xml
           sed -i 's/android:canPerformGestures="true"/android:canPerformGestures="true"\n    android:canTakeScreenshot="true"/' app/src/main/res/xml/accessibility_service.xml
+
+      - name: Alterar nome para Pipa Treino
+        run: |
+          python3 - &lt;&lt; 'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          ns = "http://schemas.android.com/apk/res/android"
+          ET.register_namespace("android", ns)
+          path = Path("app/src/main/AndroidManifest.xml")
+          tree = ET.parse(path)
+          application = tree.getroot().find("application")
+          application.set("{" + ns + "}label", "Pipa Treino")
+          for activity in application.findall("activity"):
+              for intent_filter in activity.findall("intent-filter"):
+                  if any(a.get("{" + ns + "}name") == "android.intent.action.MAIN" for a in intent_filter.findall("action")):
+                      activity.set("{" + ns + "}label", "Pipa Treino")
+          tree.write(path, encoding="utf-8", xml_declaration=True)
+          PY
 
       - name: Atualizar MainActivity
         run: |
           mkdir -p app/src/main/java/com/pipa/autoresposta
-          cat << 'EOF' > app/src/main/java/com/pipa/autoresposta/MainActivity.kt
+          cat &lt;&lt; 'EOF' > app/src/main/java/com/pipa/autoresposta/MainActivity.kt
           package com.pipa.autoresposta
 
           import android.app.Activity
@@ -72,7 +92,7 @@ jobs:
                       setBackgroundColor(0xFF0A192F.toInt())
                   }
                   val title = TextView(this).apply {
-                      text = "PIPA AUTO RESPOSTA 3.0"
+                      text = "PIPA TREINO 3.0"
                       textSize = 22f
                       setTextColor(0xFF64FFDA.toInt())
                   }
@@ -88,7 +108,7 @@ jobs:
                               val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
                               startActivity(intent)
                           } catch (e: Exception) {
-                              Toast.makeText(this@MainActivity, "Abra Configuracoes > Apps > Pipa Auto Resposta > Aparecer sobre outros", Toast.LENGTH_LONG).show()
+                              Toast.makeText(this@MainActivity, "Abra Configuracoes > Apps > Pipa Treino > Aparecer sobre outros", Toast.LENGTH_LONG).show()
                           }
                       }
                   }
@@ -109,7 +129,7 @@ jobs:
 
       - name: Atualizar TapService com calculo
         run: |
-          cat << 'EOF' > app/src/main/java/com/pipa/autoresposta/TapService.kt
+          cat &lt;&lt; 'EOF' > app/src/main/java/com/pipa/autoresposta/TapService.kt
           package com.pipa.autoresposta
 
           import android.accessibilityservice.AccessibilityService
@@ -142,7 +162,7 @@ jobs:
               private var lastAnswered = ""
 
               private val eqRegex = Regex(
-                  """(?<![\d.,])([+\-−]?\d+(?:[.,]\d+)?)\s*([+\-−xX*×÷/])\s*([+\-−]?\d+(?:[.,]\d+)?)(?![\d.,])"""
+                  """(?&lt;![\d.,])([+\-−]?\d+(?:[.,]\d+)?)\s*([+\-−xX*×÷/])\s*([+\-−]?\d+(?:[.,]\d+)?)(?![\d.,])"""
               )
 
               private fun number(value: String): BigDecimal? {
@@ -353,5 +373,5 @@ jobs:
       - name: Salvar APK
         uses: actions/upload-artifact@v4
         with:
-          name: app-debug
+          name: Pipa-Treino
           path: app/build/outputs/apk/debug/app-debug.apk
