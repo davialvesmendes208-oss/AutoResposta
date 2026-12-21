@@ -8,11 +8,50 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Descompactar projeto
-        run: unzip PipaAutoResposta_ProjetoInicial.zip
+      - name: Configurar Java 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
 
-      - name: Atualizar Gradle e Dependencias
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Configurar Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.9'
+
+      - name: Criar projeto Android
         run: |
+          mkdir -p app/src/main/java/com/pipa/autoresposta
+
+          cat << 'EOF' > settings.gradle.kts
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "PipaTreino"
+          include(":app")
+          EOF
+
+          cat << 'EOF' > build.gradle.kts
+          plugins {
+              id("com.android.application") version "8.7.3" apply false
+              id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+          }
+          EOF
+
           cat << 'EOF' > app/build.gradle.kts
           plugins {
               id("com.android.application")
@@ -22,11 +61,11 @@ jobs:
               namespace = "com.pipa.autoresposta"
               compileSdk = 34
               defaultConfig {
-                  applicationId = "com.pipa.autoresposta"
+                  applicationId = "com.pipa.treino"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 3
-                  versionName = "3.0"
+                  versionCode = 1
+                  versionName = "1.0"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -36,275 +75,126 @@ jobs:
                   jvmTarget = "17"
               }
           }
-          dependencies {
-              implementation("androidx.core:core-ktx:1.12.0")
-              implementation("com.google.mlkit:text-recognition:16.0.0")
-          }
           EOF
 
-      - name: Atualizar XMLs Existentes
-        run: |
-          sed -i 's/<application/<uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"\/>\n    <application/' app/src/main/AndroidManifest.xml
-          sed -i 's/android:canPerformGestures="true"/android:canPerformGestures="true"\n    android:canTakeScreenshot="true"/' app/src/main/res/xml/accessibility_service.xml
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:label="Pipa Treino"
+                  android:theme="@android:style/Theme.Material.NoActionBar"
+                  android:allowBackup="false">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
 
-      - name: Atualizar MainActivity
+      - name: Criar calculadora
         run: |
-          mkdir -p app/src/main/java/com/pipa/autoresposta
           cat << 'EOF' > app/src/main/java/com/pipa/autoresposta/MainActivity.kt
           package com.pipa.autoresposta
 
           import android.app.Activity
-          import android.content.Intent
-          import android.net.Uri
           import android.os.Bundle
-          import android.provider.Settings
-          import android.widget.Button
-          import android.widget.LinearLayout
-          import android.widget.TextView
-          import android.widget.Toast
+          import android.widget.*
+          import java.math.BigDecimal
+          import java.math.MathContext
 
           class MainActivity : Activity() {
+              private val pattern = Regex(
+                  """([+\-−]?\d+(?:[.,]\d+)?)\s*([+\-−xX*×÷/])\s*([+\-−]?\d+(?:[.,]\d+)?)"""
+              )
+
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
+
                   val layout = LinearLayout(this).apply {
                       orientation = LinearLayout.VERTICAL
-                      setPadding(60, 80, 60, 60)
+                      setPadding(40, 70, 40, 40)
                       setBackgroundColor(0xFF0A192F.toInt())
                   }
+
                   val title = TextView(this).apply {
-                      text = "PIPA AUTO RESPOSTA 3.0"
-                      textSize = 22f
+                      text = "PIPA TREINO"
+                      textSize = 24f
                       setTextColor(0xFF64FFDA.toInt())
                   }
-                  val desc = TextView(this).apply {
-                      text = "\nPasso 1: Permita sobrepor outros apps\nPasso 2: Ative na Acessibilidade\nPasso 3: Abra o Pipa Comunidade e ligue o botao AUTO\n"
-                      textSize = 15f
+
+                  val description = TextView(this).apply {
+                      text = "\nDigite uma operação. Exemplo: 12 × 3\n"
+                      textSize = 16f
                       setTextColor(0xFFFFFFFF.toInt())
                   }
-                  val btnOverlay = Button(this).apply {
-                      text = "1. PERMITIR BOTAO FLUTUANTE"
-                      setOnClickListener {
-                          try {
-                              val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
-                              startActivity(intent)
-                          } catch (e: Exception) {
-                              Toast.makeText(this@MainActivity, "Abra Configuracoes > Apps > Pipa Auto Resposta > Aparecer sobre outros", Toast.LENGTH_LONG).show()
+
+                  val operation = EditText(this).apply {
+                      hint = "Exemplo: 15 / 4"
+                      setSingleLine(true)
+                  }
+
+                  val calculate = Button(this).apply {
+                      text = "CALCULAR"
+                  }
+
+                  val result = TextView(this).apply {
+                      text = "Resultado:"
+                      textSize = 22f
+                      setPadding(0, 24, 0, 0)
+                      setTextColor(0xFF64FFDA.toInt())
+                  }
+
+                  calculate.setOnClickListener {
+                      result.text = try {
+                          val match = pattern.matchEntire(
+                              operation.text.toString().trim()
+                          ) ?: throw IllegalArgumentException()
+
+                          fun number(value: String): BigDecimal =
+                              value.replace('−', '-')
+                                  .replace(',', '.')
+                                  .toBigDecimal()
+
+                          val a = number(match.groupValues[1])
+                          val b = number(match.groupValues[3])
+
+                          val answer = when (match.groupValues[2]) {
+                              "+" -> a.add(b)
+                              "-", "−" -> a.subtract(b)
+                              "x", "X", "*", "×" -> a.multiply(b)
+                              "/", "÷" -> {
+                                  if (b.signum() == 0) {
+                                      throw ArithmeticException()
+                                  }
+                                  a.divide(b, MathContext.DECIMAL128)
+                              }
+                              else -> throw IllegalArgumentException()
                           }
+
+                          "Resultado: " +
+                              answer.stripTrailingZeros()
+                                  .toPlainString()
+                                  .replace('.', ',')
+                      } catch (e: ArithmeticException) {
+                          "Não é possível dividir por zero."
+                      } catch (e: Exception) {
+                          "Digite uma operação válida."
                       }
                   }
-                  val btnAccess = Button(this).apply {
-                      text = "2. ATIVAR ACESSIBILIDADE"
-                      setOnClickListener {
-                          startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                      }
-                  }
+
                   layout.addView(title)
-                  layout.addView(desc)
-                  layout.addView(btnOverlay)
-                  layout.addView(btnAccess)
+                  layout.addView(description)
+                  layout.addView(operation)
+                  layout.addView(calculate)
+                  layout.addView(result)
                   setContentView(layout)
               }
           }
           EOF
-
-      - name: Atualizar TapService com Protecao
-        run: |
-          cat << 'EOF' > app/src/main/java/com/pipa/autoresposta/TapService.kt
-          package com.pipa.autoresposta
-
-          import android.accessibilityservice.AccessibilityService
-          import android.accessibilityservice.GestureDescription
-          import android.graphics.Bitmap
-          import android.graphics.Path
-          import android.graphics.PixelFormat
-          import android.graphics.Rect
-          import android.os.Build
-          import android.os.Handler
-          import android.os.Looper
-          import android.view.Display
-          import android.view.Gravity
-          import android.view.WindowManager
-          import android.view.accessibility.AccessibilityEvent
-          import android.widget.Button
-          import com.google.mlkit.vision.common.InputImage
-          import com.google.mlkit.vision.text.TextRecognition
-          import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-          import java.util.concurrent.Executors
-
-          class TapService : AccessibilityService() {
-              private var isRunning = false
-              private var floatingBtn: Button? = null
-              private val handler = Handler(Looper.getMainLooper())
-              private val executor = Executors.newSingleThreadExecutor()
-              private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-              private var lastAnswered = ""
-
-              override fun onServiceConnected() {
-                  super.onServiceConnected()
-                  handler.post { setupFloatingButton() }
-              }
-
-              private fun setupFloatingButton() {
-                  try {
-                      if (floatingBtn != null) return
-                      val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-                      floatingBtn = Button(this).apply {
-                          text = "AUTO: OFF"
-                          textSize = 12f
-                          setBackgroundColor(0xCCFF4444.toInt())
-                          setTextColor(0xFFFFFFFF.toInt())
-                          setOnClickListener {
-                              isRunning = !isRunning
-                              if (isRunning) {
-                                  text = "AUTO: ON"
-                                  setBackgroundColor(0xCC00C853.toInt())
-                                  startLoop()
-                              } else {
-                                  text = "AUTO: OFF"
-                                  setBackgroundColor(0xCCFF4444.toInt())
-                              }
-                          }
-                      }
-                      val params = WindowManager.LayoutParams(
-                          WindowManager.LayoutParams.WRAP_CONTENT,
-                          WindowManager.LayoutParams.WRAP_CONTENT,
-                          WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-                          PixelFormat.TRANSLUCENT
-                      ).apply {
-                          gravity = Gravity.TOP or Gravity.START
-                          x = 40
-                          y = 180
-                      }
-                      wm.addView(floatingBtn, params)
-                  } catch (e: Exception) {
-                      e.printStackTrace()
-                  }
-              }
-
-              private fun startLoop() {
-                  if (!isRunning) return
-                  try {
-                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                          takeScreenshot(Display.DEFAULT_DISPLAY, executor, object : TakeScreenshotCallback {
-                              override fun onSuccess(screenshot: ScreenshotResult) {
-                                  val hardwareBitmap = Bitmap.wrapHardwareBuffer(screenshot.hardwareBuffer, screenshot.colorSpace)
-                                  val bitmap = hardwareBitmap?.copy(Bitmap.Config.ARGB_8888, false)
-                                  screenshot.hardwareBuffer.close()
-                                  if (bitmap != null) {
-                                      processImage(bitmap)
-                                  } else {
-                                      scheduleNext(400)
-                                  }
-                              }
-                              override fun onFailure(errorCode: Int) {
-                                  scheduleNext(500)
-                              }
-                          })
-                      }
-                  } catch (e: Exception) {
-                      scheduleNext(500)
-                  }
-              }
-
-              private fun scheduleNext(delay: Long) {
-                  if (isRunning) {
-                      handler.postDelayed({ startLoop() }, delay)
-                  }
-              }
-
-              private fun processImage(bitmap: Bitmap) {
-                  try {
-                      val w = bitmap.width
-                      val h = bitmap.height
-                      val cropRect = Rect((w * 0.20).toInt(), (h * 0.40).toInt(), (w * 0.80).toInt(), (h * 0.90).toInt())
-                      val cropped = Bitmap.createBitmap(bitmap, cropRect.left, cropRect.top, cropRect.width(), cropRect.height())
-                      val image = InputImage.fromBitmap(cropped, 0)
-
-                      recognizer.process(image)
-                          .addOnSuccessListener { visionText ->
-                              val fullText = visionText.text
-                              val eqRegex = Regex("""(\d+)\s*([+\-xX*÷/])\s*(\d+)""")
-                              val match = eqRegex.find(fullText)
-
-                              if (match != null) {
-                                  val a = match.groupValues[1].toInt()
-                                  val op = match.groupValues[2]
-                                  val b = match.groupValues[3].toInt()
-                                  val eqKey = "$a$op$b"
-
-                                  val answer = when (op) {
-                                      "+" -> a + b
-                                      "-" -> a - b
-                                      "x", "X", "*" -> a * b
-                                      "/", "÷" -> if (b != 0) a / b else -9999
-                                      else -> -9999
-                                  }
-
-                                  if (answer != -9999 && eqKey != lastAnswered) {
-                                      val ansStr = answer.toString()
-                                      for (block in visionText.textBlocks) {
-                                          for (line in block.lines) {
-                                              for (element in line.elements) {
-                                                  if (element.text.trim() == ansStr && element.boundingBox != null) {
-                                                      val box = element.boundingBox!!
-                                                      if (box.centerY() > cropped.height * 0.30) {
-                                                          val tapX = (cropRect.left + box.centerX()).toFloat()
-                                                          val tapY = (cropRect.top + box.centerY()).toFloat()
-                                                          lastAnswered = eqKey
-                                                          performTap(tapX, tapY)
-                                                          scheduleNext(1000)
-                                                          return@addOnSuccessListener
-                                                      }
-                                                  }
-                                              }
-                                          }
-                                      }
-                                  }
-                              }
-                              scheduleNext(300)
-                          }
-                          .addOnFailureListener {
-                              scheduleNext(400)
-                          }
-                  } catch (e: Exception) {
-                      scheduleNext(400)
-                  }
-              }
-
-              private fun performTap(x: Float, y: Float) {
-                  val path = Path().apply { moveTo(x, y) }
-                  val gesture = GestureDescription.Builder()
-                      .addStroke(GestureDescription.StrokeDescription(path, 0, 50))
-                      .build()
-                  dispatchGesture(gesture, null, null)
-              }
-
-              override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
-              override fun onInterrupt() { isRunning = false }
-              override fun onDestroy() {
-                  super.onDestroy()
-                  isRunning = false
-                  try {
-                      floatingBtn?.let { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(it) }
-                  } catch (_: Exception) {}
-              }
-          }
-          EOF
-
-      - name: Configurar Java 17
-        uses: actions/setup-java@v4
-        with:
-          java-version: '17'
-          distribution: 'temurin'
-
-      - name: Configurar Gradle
-        uses: gradle/actions/setup-gradle@v3
-        with:
-          gradle-version: '8.9'
-
-      - name: Aceitar Licencas Android SDK
-        run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
 
       - name: Compilar APK
         run: gradle assembleDebug --no-daemon
@@ -312,5 +202,5 @@ jobs:
       - name: Salvar APK
         uses: actions/upload-artifact@v4
         with:
-          name: app-debug
+          name: Pipa-Treino-APK
           path: app/build/outputs/apk/debug/app-debug.apk
