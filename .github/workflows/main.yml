@@ -1,4 +1,3 @@
-
 name: Gerar APK
 
 on: [push]
@@ -14,341 +13,330 @@ jobs:
 
       - name: Atualizar Gradle e Dependencias
         run: |
-          cat &lt;&lt; 'EOF' > app/build.gradle.kts
-          plugins {
-              id("com.android.application")
-              id("org.jetbrains.kotlin.android")
-          }
-          android {
-              namespace = "com.pipa.autoresposta"
-              compileSdk = 34
-              defaultConfig {
-                  applicationId = "com.pipa.autoresposta"
-                  minSdk = 26
-                  targetSdk = 34
-                  versionCode = 3
-                  versionName = "3.0"
-              }
-              compileOptions {
-                  sourceCompatibility = JavaVersion.VERSION_17
-                  targetCompatibility = JavaVersion.VERSION_17
-              }
-              kotlinOptions {
-                  jvmTarget = "17"
-              }
-          }
-          dependencies {
-              implementation("androidx.core:core-ktx:1.12.0")
-              implementation("com.google.mlkit:text-recognition:16.0.0")
-          }
-          EOF
+          printf '%s\n' \
+            'plugins {' \
+            '    id("com.android.application")' \
+            '    id("org.jetbrains.kotlin.android")' \
+            '}' \
+            'android {' \
+            '    namespace = "com.pipa.autoresposta"' \
+            '    compileSdk = 34' \
+            '    defaultConfig {' \
+            '        applicationId = "com.pipa.autoresposta"' \
+            '        minSdk = 26' \
+            '        targetSdk = 34' \
+            '        versionCode = 3' \
+            '        versionName = "3.0"' \
+            '    }' \
+            '    compileOptions {' \
+            '        sourceCompatibility = JavaVersion.VERSION_17' \
+            '        targetCompatibility = JavaVersion.VERSION_17' \
+            '    }' \
+            '    kotlinOptions {' \
+            '        jvmTarget = "17"' \
+            '    }' \
+            '}' \
+            'dependencies {' \
+            '    implementation("androidx.core:core-ktx:1.12.0")' \
+            '    implementation("com.google.mlkit:text-recognition:16.0.0")' \
+            '}' > app/build.gradle.kts
 
       - name: Atualizar XMLs Existentes
         run: |
-          sed -i 's/&lt;application/&lt;uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"\/>\n    &lt;application/' app/src/main/AndroidManifest.xml
-          sed -i 's/android:canPerformGestures="true"/android:canPerformGestures="true"\n    android:canTakeScreenshot="true"/' app/src/main/res/xml/accessibility_service.xml
-
-      - name: Alterar nome para Pipa Treino
-        run: |
-          python3 - &lt;&lt; 'PY'
+          python3 -c '
           from pathlib import Path
           import xml.etree.ElementTree as ET
 
           ns = "http://schemas.android.com/apk/res/android"
           ET.register_namespace("android", ns)
+          attr = lambda name: "{" + ns + "}" + name
+
           path = Path("app/src/main/AndroidManifest.xml")
           tree = ET.parse(path)
-          application = tree.getroot().find("application")
-          application.set("{" + ns + "}label", "Pipa Treino")
-          for activity in application.findall("activity"):
+          root = tree.getroot()
+          app = root.find("application")
+
+          if app is None:
+              raise RuntimeError("Application nao encontrado no Manifest")
+
+          app.set(attr("label"), "Pipa Treino")
+
+          permission = "android.permission.SYSTEM_ALERT_WINDOW"
+          if not any(p.get(attr("name")) == permission for p in root.findall("uses-permission")):
+              node = ET.Element("uses-permission")
+              node.set(attr("name"), permission)
+              root.insert(0, node)
+
+          for activity in app.findall("activity"):
               for intent_filter in activity.findall("intent-filter"):
-                  if any(a.get("{" + ns + "}name") == "android.intent.action.MAIN" for a in intent_filter.findall("action")):
-                      activity.set("{" + ns + "}label", "Pipa Treino")
+                  if any(a.get(attr("name")) == "android.intent.action.MAIN" for a in intent_filter.findall("action")):
+                      activity.set(attr("label"), "Pipa Treino")
+
           tree.write(path, encoding="utf-8", xml_declaration=True)
-          PY
+
+          service_path = Path("app/src/main/res/xml/accessibility_service.xml")
+          service_tree = ET.parse(service_path)
+          service_root = service_tree.getroot()
+          service_root.set(attr("canPerformGestures"), "true")
+          service_root.set(attr("canTakeScreenshot"), "true")
+          service_tree.write(service_path, encoding="utf-8", xml_declaration=True)
+          '
 
       - name: Atualizar MainActivity
         run: |
           mkdir -p app/src/main/java/com/pipa/autoresposta
-          cat &lt;&lt; 'EOF' > app/src/main/java/com/pipa/autoresposta/MainActivity.kt
-          package com.pipa.autoresposta
-
-          import android.app.Activity
-          import android.content.Intent
-          import android.net.Uri
-          import android.os.Bundle
-          import android.provider.Settings
-          import android.widget.Button
-          import android.widget.LinearLayout
-          import android.widget.TextView
-          import android.widget.Toast
-
-          class MainActivity : Activity() {
-              override fun onCreate(savedInstanceState: Bundle?) {
-                  super.onCreate(savedInstanceState)
-                  val layout = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      setPadding(60, 80, 60, 60)
-                      setBackgroundColor(0xFF0A192F.toInt())
-                  }
-                  val title = TextView(this).apply {
-                      text = "PIPA TREINO 3.0"
-                      textSize = 22f
-                      setTextColor(0xFF64FFDA.toInt())
-                  }
-                  val desc = TextView(this).apply {
-                      text = "\nPasso 1: Permita sobrepor outros apps\nPasso 2: Ative na Acessibilidade\nPasso 3: Abra o Pipa Comunidade e ligue o botao AUTO\n"
-                      textSize = 15f
-                      setTextColor(0xFFFFFFFF.toInt())
-                  }
-                  val btnOverlay = Button(this).apply {
-                      text = "1. PERMITIR BOTAO FLUTUANTE"
-                      setOnClickListener {
-                          try {
-                              val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
-                              startActivity(intent)
-                          } catch (e: Exception) {
-                              Toast.makeText(this@MainActivity, "Abra Configuracoes > Apps > Pipa Treino > Aparecer sobre outros", Toast.LENGTH_LONG).show()
-                          }
-                      }
-                  }
-                  val btnAccess = Button(this).apply {
-                      text = "2. ATIVAR ACESSIBILIDADE"
-                      setOnClickListener {
-                          startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                      }
-                  }
-                  layout.addView(title)
-                  layout.addView(desc)
-                  layout.addView(btnOverlay)
-                  layout.addView(btnAccess)
-                  setContentView(layout)
-              }
-          }
-          EOF
+          printf '%s\n' \
+            'package com.pipa.autoresposta' \
+            '' \
+            'import android.app.Activity' \
+            'import android.content.Intent' \
+            'import android.net.Uri' \
+            'import android.os.Bundle' \
+            'import android.provider.Settings' \
+            'import android.widget.Button' \
+            'import android.widget.LinearLayout' \
+            'import android.widget.TextView' \
+            'import android.widget.Toast' \
+            '' \
+            'class MainActivity : Activity() {' \
+            '    override fun onCreate(savedInstanceState: Bundle?) {' \
+            '        super.onCreate(savedInstanceState)' \
+            '        val layout = LinearLayout(this).apply {' \
+            '            orientation = LinearLayout.VERTICAL' \
+            '            setPadding(60, 80, 60, 60)' \
+            '            setBackgroundColor(0xFF0A192F.toInt())' \
+            '        }' \
+            '        val title = TextView(this).apply {' \
+            '            text = "PIPA TREINO 3.0"' \
+            '            textSize = 22f' \
+            '            setTextColor(0xFF64FFDA.toInt())' \
+            '        }' \
+            '        val desc = TextView(this).apply {' \
+            '            text = "\nPasso 1: Permita sobrepor outros apps\nPasso 2: Ative na Acessibilidade\nPasso 3: Abra o Pipa Comunidade e ligue o botao AUTO\n"' \
+            '            textSize = 15f' \
+            '            setTextColor(0xFFFFFFFF.toInt())' \
+            '        }' \
+            '        val btnOverlay = Button(this).apply {' \
+            '            text = "1. PERMITIR BOTAO FLUTUANTE"' \
+            '            setOnClickListener {' \
+            '                try {' \
+            '                    val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))' \
+            '                    startActivity(intent)' \
+            '                } catch (e: Exception) {' \
+            '                    Toast.makeText(this@MainActivity, "Abra Configuracoes > Apps > Pipa Treino > Aparecer sobre outros", Toast.LENGTH_LONG).show()' \
+            '                }' \
+            '            }' \
+            '        }' \
+            '        val btnAccess = Button(this).apply {' \
+            '            text = "2. ATIVAR ACESSIBILIDADE"' \
+            '            setOnClickListener {' \
+            '                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))' \
+            '            }' \
+            '        }' \
+            '        layout.addView(title)' \
+            '        layout.addView(desc)' \
+            '        layout.addView(btnOverlay)' \
+            '        layout.addView(btnAccess)' \
+            '        setContentView(layout)' \
+            '    }' \
+            '}' > app/src/main/java/com/pipa/autoresposta/MainActivity.kt
 
       - name: Atualizar TapService com calculo
         run: |
-          cat &lt;&lt; 'EOF' > app/src/main/java/com/pipa/autoresposta/TapService.kt
-          package com.pipa.autoresposta
-
-          import android.accessibilityservice.AccessibilityService
-          import android.accessibilityservice.GestureDescription
-          import android.graphics.Bitmap
-          import android.graphics.Path
-          import android.graphics.PixelFormat
-          import android.graphics.Rect
-          import android.os.Build
-          import android.os.Handler
-          import android.os.Looper
-          import android.view.Display
-          import android.view.Gravity
-          import android.view.WindowManager
-          import android.view.accessibility.AccessibilityEvent
-          import android.widget.Button
-          import com.google.mlkit.vision.common.InputImage
-          import com.google.mlkit.vision.text.TextRecognition
-          import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-          import java.util.concurrent.Executors
-          import java.math.BigDecimal
-          import java.math.MathContext
-
-          class TapService : AccessibilityService() {
-              private var isRunning = false
-              private var floatingBtn: Button? = null
-              private val handler = Handler(Looper.getMainLooper())
-              private val executor = Executors.newSingleThreadExecutor()
-              private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-              private var lastAnswered = ""
-
-              private val eqRegex = Regex(
-                  """(?&lt;![\d.,])([+\-−]?\d+(?:[.,]\d+)?)\s*([+\-−xX*×÷/])\s*([+\-−]?\d+(?:[.,]\d+)?)(?![\d.,])"""
-              )
-
-              private fun number(value: String): BigDecimal? {
-                  return value.replace('−', '-')
-                      .replace(',', '.')
-                      .toBigDecimalOrNull()
-              }
-
-              private fun calculate(a: BigDecimal, op: String, b: BigDecimal): BigDecimal? {
-                  return when (op) {
-                      "+" -> a.add(b)
-                      "-", "−" -> a.subtract(b)
-                      "x", "X", "*", "×" -> a.multiply(b)
-                      "/", "÷" -> if (b.signum() != 0) {
-                          a.divide(b, MathContext.DECIMAL128)
-                      } else {
-                          null
-                      }
-                      else -> null
-                  }
-              }
-
-              private fun matchesAnswer(value: String, answer: BigDecimal): Boolean {
-                  val candidate = number(value.trim()) ?: return false
-                  return candidate.compareTo(answer) == 0
-              }
-
-              override fun onServiceConnected() {
-                  super.onServiceConnected()
-                  handler.post { setupFloatingButton() }
-              }
-
-              private fun setupFloatingButton() {
-                  try {
-                      if (floatingBtn != null) return
-                      val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-                      floatingBtn = Button(this).apply {
-                          text = "AUTO: OFF"
-                          textSize = 12f
-                          setBackgroundColor(0xCCFF4444.toInt())
-                          setTextColor(0xFFFFFFFF.toInt())
-                          setOnClickListener {
-                              isRunning = !isRunning
-                              if (isRunning) {
-                                  text = "AUTO: ON"
-                                  setBackgroundColor(0xCC00C853.toInt())
-                                  startLoop()
-                              } else {
-                                  text = "AUTO: OFF"
-                                  setBackgroundColor(0xCCFF4444.toInt())
-                              }
-                          }
-                      }
-                      val params = WindowManager.LayoutParams(
-                          WindowManager.LayoutParams.WRAP_CONTENT,
-                          WindowManager.LayoutParams.WRAP_CONTENT,
-                          WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-                          PixelFormat.TRANSLUCENT
-                      ).apply {
-                          gravity = Gravity.TOP or Gravity.START
-                          x = 40
-                          y = 180
-                      }
-                      wm.addView(floatingBtn, params)
-                  } catch (e: Exception) {
-                      e.printStackTrace()
-                  }
-              }
-
-              private fun startLoop() {
-                  if (!isRunning) return
-                  try {
-                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                          takeScreenshot(Display.DEFAULT_DISPLAY, executor, object : TakeScreenshotCallback {
-                              override fun onSuccess(screenshot: ScreenshotResult) {
-                                  val hardwareBitmap = Bitmap.wrapHardwareBuffer(screenshot.hardwareBuffer, screenshot.colorSpace)
-                                  val bitmap = hardwareBitmap?.copy(Bitmap.Config.ARGB_8888, false)
-                                  screenshot.hardwareBuffer.close()
-                                  if (bitmap != null) {
-                                      processImage(bitmap)
-                                  } else {
-                                      scheduleNext(400)
-                                  }
-                              }
-                              override fun onFailure(errorCode: Int) {
-                                  scheduleNext(500)
-                              }
-                          })
-                      }
-                  } catch (e: Exception) {
-                      scheduleNext(500)
-                  }
-              }
-
-              private fun scheduleNext(delay: Long) {
-                  if (isRunning) {
-                      handler.postDelayed({ startLoop() }, delay)
-                  }
-              }
-
-              private fun processImage(bitmap: Bitmap) {
-                  try {
-                      val w = bitmap.width
-                      val h = bitmap.height
-                      val cropRect = Rect(
-                          (w * 0.20).toInt(),
-                          (h * 0.40).toInt(),
-                          (w * 0.80).toInt(),
-                          (h * 0.90).toInt()
-                      )
-                      val cropped = Bitmap.createBitmap(
-                          bitmap,
-                          cropRect.left,
-                          cropRect.top,
-                          cropRect.width(),
-                          cropRect.height()
-                      )
-                      val image = InputImage.fromBitmap(cropped, 0)
-
-                      recognizer.process(image)
-                          .addOnSuccessListener { visionText ->
-                              val fullText = visionText.text
-                              val match = eqRegex.find(fullText)
-
-                              if (match != null && isRunning) {
-                                  val a = number(match.groupValues[1])
-                                  val op = match.groupValues[2]
-                                  val b = number(match.groupValues[3])
-
-                                  if (a != null && b != null) {
-                                      val eqKey = "$a$op$b"
-                                      val answer = calculate(a, op, b)
-
-                                      if (answer != null && eqKey != lastAnswered) {
-                                          for (block in visionText.textBlocks) {
-                                              for (line in block.lines) {
-                                                  for (element in line.elements) {
-                                                      if (matchesAnswer(element.text, answer) && element.boundingBox != null) {
-                                                          val box = element.boundingBox!!
-                                                          if (box.centerY() > cropped.height * 0.30) {
-                                                              val tapX = (cropRect.left + box.centerX()).toFloat()
-                                                              val tapY = (cropRect.top + box.centerY()).toFloat()
-                                                              lastAnswered = eqKey
-                                                              performTap(tapX, tapY)
-                                                              scheduleNext(1000)
-                                                              return@addOnSuccessListener
-                                                          }
-                                                      }
-                                                  }
-                                              }
-                                          }
-                                      }
-                                  }
-                              }
-                              scheduleNext(300)
-                          }
-                          .addOnFailureListener {
-                              scheduleNext(400)
-                          }
-                  } catch (e: Exception) {
-                      scheduleNext(400)
-                  }
-              }
-
-              private fun performTap(x: Float, y: Float) {
-                  val path = Path().apply { moveTo(x, y) }
-                  val gesture = GestureDescription.Builder()
-                      .addStroke(GestureDescription.StrokeDescription(path, 0, 50))
-                      .build()
-                  dispatchGesture(gesture, null, null)
-              }
-
-              override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
-              override fun onInterrupt() { isRunning = false }
-              override fun onDestroy() {
-                  super.onDestroy()
-                  isRunning = false
-                  try {
-                      floatingBtn?.let {
-                          (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(it)
-                      }
-                  } catch (_: Exception) {}
-              }
-          }
-          EOF
+          printf '%s\n' \
+            'package com.pipa.autoresposta' \
+            '' \
+            'import android.accessibilityservice.AccessibilityService' \
+            'import android.accessibilityservice.GestureDescription' \
+            'import android.graphics.Bitmap' \
+            'import android.graphics.Path' \
+            'import android.graphics.PixelFormat' \
+            'import android.graphics.Rect' \
+            'import android.os.Build' \
+            'import android.os.Handler' \
+            'import android.os.Looper' \
+            'import android.view.Display' \
+            'import android.view.Gravity' \
+            'import android.view.WindowManager' \
+            'import android.view.accessibility.AccessibilityEvent' \
+            'import android.widget.Button' \
+            'import com.google.mlkit.vision.common.InputImage' \
+            'import com.google.mlkit.vision.text.TextRecognition' \
+            'import com.google.mlkit.vision.text.latin.TextRecognizerOptions' \
+            'import java.util.concurrent.Executors' \
+            'import java.math.BigDecimal' \
+            'import java.math.MathContext' \
+            '' \
+            'class TapService : AccessibilityService() {' \
+            '    private var isRunning = false' \
+            '    private var floatingBtn: Button? = null' \
+            '    private val handler = Handler(Looper.getMainLooper())' \
+            '    private val executor = Executors.newSingleThreadExecutor()' \
+            '    private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)' \
+            '    private var lastAnswered = ""' \
+            '' \
+            '    private val eqRegex = Regex(' \
+            '        """(?<![\d.,])([+\-−]?\d+(?:[.,]\d+)?)\s*([+\-−xX*×÷/])\s*([+\-−]?\d+(?:[.,]\d+)?)(?![\d.,])"""' \
+            '    )' \
+            '' \
+            '    private fun number(value: String): BigDecimal? {' \
+            "        return value.replace('−', '-').replace(',', '.').toBigDecimalOrNull()" \
+            '    }' \
+            '' \
+            '    private fun calculate(a: BigDecimal, op: String, b: BigDecimal): BigDecimal? {' \
+            '        return when (op) {' \
+            '            "+" -> a.add(b)' \
+            '            "-", "−" -> a.subtract(b)' \
+            '            "x", "X", "*", "×" -> a.multiply(b)' \
+            '            "/", "÷" -> if (b.signum() != 0) a.divide(b, MathContext.DECIMAL128) else null' \
+            '            else -> null' \
+            '        }' \
+            '    }' \
+            '' \
+            '    private fun matchesAnswer(value: String, answer: BigDecimal): Boolean {' \
+            '        val candidate = number(value.trim()) ?: return false' \
+            '        return candidate.compareTo(answer) == 0' \
+            '    }' \
+            '' \
+            '    override fun onServiceConnected() {' \
+            '        super.onServiceConnected()' \
+            '        handler.post { setupFloatingButton() }' \
+            '    }' \
+            '' \
+            '    private fun setupFloatingButton() {' \
+            '        try {' \
+            '            if (floatingBtn != null) return' \
+            '            val wm = getSystemService(WINDOW_SERVICE) as WindowManager' \
+            '            floatingBtn = Button(this).apply {' \
+            '                text = "AUTO: OFF"' \
+            '                textSize = 12f' \
+            '                setBackgroundColor(0xCCFF4444.toInt())' \
+            '                setTextColor(0xFFFFFFFF.toInt())' \
+            '                setOnClickListener {' \
+            '                    isRunning = !isRunning' \
+            '                    if (isRunning) {' \
+            '                        text = "AUTO: ON"' \
+            '                        setBackgroundColor(0xCC00C853.toInt())' \
+            '                        startLoop()' \
+            '                    } else {' \
+            '                        text = "AUTO: OFF"' \
+            '                        setBackgroundColor(0xCCFF4444.toInt())' \
+            '                    }' \
+            '                }' \
+            '            }' \
+            '            val params = WindowManager.LayoutParams(' \
+            '                WindowManager.LayoutParams.WRAP_CONTENT,' \
+            '                WindowManager.LayoutParams.WRAP_CONTENT,' \
+            '                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,' \
+            '                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,' \
+            '                PixelFormat.TRANSLUCENT' \
+            '            ).apply {' \
+            '                gravity = Gravity.TOP or Gravity.START' \
+            '                x = 40' \
+            '                y = 180' \
+            '            }' \
+            '            wm.addView(floatingBtn, params)' \
+            '        } catch (e: Exception) {' \
+            '            e.printStackTrace()' \
+            '        }' \
+            '    }' \
+            '' \
+            '    private fun startLoop() {' \
+            '        if (!isRunning) return' \
+            '        try {' \
+            '            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {' \
+            '                takeScreenshot(Display.DEFAULT_DISPLAY, executor, object : TakeScreenshotCallback {' \
+            '                    override fun onSuccess(screenshot: ScreenshotResult) {' \
+            '                        val hardwareBitmap = Bitmap.wrapHardwareBuffer(screenshot.hardwareBuffer, screenshot.colorSpace)' \
+            '                        val bitmap = hardwareBitmap?.copy(Bitmap.Config.ARGB_8888, false)' \
+            '                        screenshot.hardwareBuffer.close()' \
+            '                        if (bitmap != null) processImage(bitmap) else scheduleNext(400)' \
+            '                    }' \
+            '                    override fun onFailure(errorCode: Int) {' \
+            '                        scheduleNext(500)' \
+            '                    }' \
+            '                })' \
+            '            }' \
+            '        } catch (e: Exception) {' \
+            '            scheduleNext(500)' \
+            '        }' \
+            '    }' \
+            '' \
+            '    private fun scheduleNext(delay: Long) {' \
+            '        if (isRunning) handler.postDelayed({ startLoop() }, delay)' \
+            '    }' \
+            '' \
+            '    private fun processImage(bitmap: Bitmap) {' \
+            '        try {' \
+            '            val w = bitmap.width' \
+            '            val h = bitmap.height' \
+            '            val cropRect = Rect(' \
+            '                (w * 0.20).toInt(),' \
+            '                (h * 0.40).toInt(),' \
+            '                (w * 0.80).toInt(),' \
+            '                (h * 0.90).toInt()' \
+            '            )' \
+            '            val cropped = Bitmap.createBitmap(bitmap, cropRect.left, cropRect.top, cropRect.width(), cropRect.height())' \
+            '            val image = InputImage.fromBitmap(cropped, 0)' \
+            '            recognizer.process(image)' \
+            '                .addOnSuccessListener { visionText ->' \
+            '                    val match = eqRegex.find(visionText.text)' \
+            '                    if (match != null && isRunning) {' \
+            '                        val a = number(match.groupValues[1])' \
+            '                        val op = match.groupValues[2]' \
+            '                        val b = number(match.groupValues[3])' \
+            '                        if (a != null && b != null) {' \
+            '                            val eqKey = "$a$op$b"' \
+            '                            val answer = calculate(a, op, b)' \
+            '                            if (answer != null && eqKey != lastAnswered) {' \
+            '                                for (block in visionText.textBlocks) {' \
+            '                                    for (line in block.lines) {' \
+            '                                        for (element in line.elements) {' \
+            '                                            if (matchesAnswer(element.text, answer) && element.boundingBox != null) {' \
+            '                                                val box = element.boundingBox!!' \
+            '                                                if (box.centerY() > cropped.height * 0.30) {' \
+            '                                                    val tapX = (cropRect.left + box.centerX()).toFloat()' \
+            '                                                    val tapY = (cropRect.top + box.centerY()).toFloat()' \
+            '                                                    lastAnswered = eqKey' \
+            '                                                    performTap(tapX, tapY)' \
+            '                                                    scheduleNext(1000)' \
+            '                                                    return@addOnSuccessListener' \
+            '                                                }' \
+            '                                            }' \
+            '                                        }' \
+            '                                    }' \
+            '                                }' \
+            '                            }' \
+            '                        }' \
+            '                    }' \
+            '                    scheduleNext(300)' \
+            '                }' \
+            '                .addOnFailureListener { scheduleNext(400) }' \
+            '        } catch (e: Exception) {' \
+            '            scheduleNext(400)' \
+            '        }' \
+            '    }' \
+            '' \
+            '    private fun performTap(x: Float, y: Float) {' \
+            '        val path = Path().apply { moveTo(x, y) }' \
+            '        val gesture = GestureDescription.Builder()' \
+            '            .addStroke(GestureDescription.StrokeDescription(path, 0, 50))' \
+            '            .build()' \
+            '        dispatchGesture(gesture, null, null)' \
+            '    }' \
+            '' \
+            '    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}' \
+            '    override fun onInterrupt() { isRunning = false }' \
+            '    override fun onDestroy() {' \
+            '        super.onDestroy()' \
+            '        isRunning = false' \
+            '        try {' \
+            '            floatingBtn?.let {' \
+            '                (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(it)' \
+            '            }' \
+            '        } catch (_: Exception) {}' \
+            '    }' \
+            '}' > app/src/main/java/com/pipa/autoresposta/TapService.kt
 
       - name: Configurar Java 17
         uses: actions/setup-java@v4
